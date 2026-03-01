@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Deep Space: Remastered</title>
+    <style>
+        :root { --neon: #00f2ff; --pink: #ff00ff; }
+        body { margin: 0; background: #020205; color: var(--neon); overflow: hidden; font-family: 'Segoe UI', sans-serif; touch-action: none; }
+        canvas { display: block; filter: drop-shadow(0 0 10px #0066ff); }
+        
+        #overlay {
+            position: fixed; inset: 0; background: rgba(0, 0, 0, 0.85);
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            z-index: 9999; text-align: center; transition: 0.3s;
+        }
+
+        h1 { font-size: 4rem; margin: 0; letter-spacing: 10px; text-shadow: 0 0 20px var(--neon); }
+        .info { margin: 20px 0; color: #fff; font-size: 1.2rem; }
+        .best { color: var(--pink); font-weight: bold; text-shadow: 0 0 10px var(--pink); }
+
+        button {
+            padding: 20px 60px; font-size: 1.5rem; background: rgba(0, 242, 255, 0.1);
+            border: 3px solid var(--neon); color: var(--neon); cursor: pointer;
+            text-transform: uppercase; font-weight: 900; transition: 0.3s;
+            box-shadow: 0 0 20px rgba(0, 242, 255, 0.4);
+        }
+
+        button:hover { background: var(--neon); color: #000; box-shadow: 0 0 50px var(--neon); }
+        #hud { position: absolute; top: 20px; left: 20px; font-size: 1.5rem; font-weight: bold; z-index: 100; pointer-events: none; }
+    </style>
+</head>
+<body>
+
+    <div id="hud" style="display:none">SCORE: 0 | BEST: 0</div>
+
+    <div id="overlay">
+        <h1 id="title">DEEP SPACE</h1>
+        <div class="info" id="details">
+            SECTOR 7 CLEARANCE REQUIRED<br>
+            <span class="best" id="best-ui">BEST: 0</span>
+        </div>
+        <button onclick="launchGame()">LAUNCH MISSION</button>
+    </div>
+
+    <canvas id="c"></canvas>
+
+    <script>
+        const canvas = document.getElementById('c');
+        const ctx = canvas.getContext('2d');
+        const overlay = document.getElementById('overlay');
+        const hud = document.getElementById('hud');
+        const bestUi = document.getElementById('best-ui');
+
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+
+        let active = false;
+        let score = 0;
+        let best = localStorage.getItem('deep_best') || 0;
+        let player = { x: canvas.width/2, y: canvas.height/2, r: 18, a: 0 };
+        let asteroids = [], bullets = [], stars = [], particles = [];
+        let mouse = { x: canvas.width/2, y: canvas.height/2 };
+
+        bestUi.innerText = "BEST: " + best;
+
+        // Initialize Background Stars
+        for(let i=0; i<150; i++) {
+            stars.push({ x: Math.random()*canvas.width, y: Math.random()*canvas.height, s: Math.random()*2, v: Math.random()*0.6 + 0.1 });
+        }
+
+        function launchGame() {
+            active = true;
+            score = 0;
+            asteroids = [];
+            bullets = [];
+            particles = [];
+            overlay.style.display = 'none';
+            hud.style.display = 'block';
+            updateHUD();
+            spawn();
+            loop();
+        }
+
+        function spawn() {
+            if(!active) return;
+            const r = 25 + Math.random() * 40;
+            let x = Math.random() < 0.5 ? -r : canvas.width + r;
+            let y = Math.random() * canvas.height;
+            const ang = Math.atan2(player.y - y, player.x - x);
+            
+            // Create Jagged Asteroid Shape
+            const shape = [];
+            for(let i=0; i<12; i++) {
+                const a = (i/12) * Math.PI * 2;
+                const d = r * (0.7 + Math.random() * 0.5);
+                shape.push({x: Math.cos(a)*d, y: Math.sin(a)*d});
+            }
+
+            asteroids.push({ x, y, r, vx: Math.cos(ang)*(1.5 + score/200), vy: Math.sin(ang)*(1.5 + score/200), shape, rot: 0, rs: (Math.random()-0.5)*0.05 });
+            setTimeout(spawn, Math.max(350, 1300 - score * 8));
+        }
+
+        function explode(x, y, color) {
+            for(let i=0; i<15; i++) {
+                particles.push({ x, y, vx: (Math.random()-0.5)*10, vy: (Math.random()-0.5)*10, l: 1.0, c: color });
+            }
+        }
+
+        window.onmousemove = e => { mouse.x = e.clientX; mouse.y = e.clientY; };
+        window.onmousedown = () => { if(active) bullets.push({x:player.x, y:player.y, vx:Math.cos(player.a)*12, vy:Math.sin(player.a)*12}); };
+        window.ontouchstart = (e) => {
+            if(active) {
+                mouse.x = e.touches[0].clientX; mouse.y = e.touches[0].clientY;
+                bullets.push({x:player.x, y:player.y, vx:Math.cos(player.a)*12, vy:Math.sin(player.a)*12});
+            }
+        };
+
+        function updateHUD() { hud.innerText = `SCORE: ${score} | BEST: ${best}`; }
+
+        function loop() {
+            if(!active) return;
+            ctx.fillStyle = '#020205';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Background Starfield
+            ctx.fillStyle = "#fff";
+            stars.forEach(s => {
+                ctx.fillRect(s.x, s.y, s.s, s.s);
+                s.y += s.v; if(s.y > canvas.height) s.y = 0;
+            });
+
+            // Particles
+            particles.forEach((p, i) => {
+                p.x += p.vx; p.y += p.vy; p.l -= 0.02;
+                ctx.globalAlpha = p.l; ctx.fillStyle = p.c;
+                ctx.fillRect(p.x, p.y, 3, 3);
+                if(p.l <= 0) particles.splice(i, 1);
+            });
+            ctx.globalAlpha = 1.0;
+
+            // Player Ship (Vector Style)
+            player.x += (mouse.x - player.x) * 0.1;
+            player.y += (mouse.y - player.y) * 0.1;
+            player.a = Math.atan2(mouse.y - player.y, mouse.x - player.x);
+            
+            ctx.save();
+            ctx.translate(player.x, player.y); ctx.rotate(player.a);
+            ctx.strokeStyle = '#00f2ff'; ctx.lineWidth = 3; ctx.beginPath();
+            ctx.moveTo(22, 0); ctx.lineTo(-12, -15); ctx.lineTo(-12, 15); ctx.closePath(); ctx.stroke();
+            ctx.fillStyle = 'rgba(0, 242, 255, 0.2)'; ctx.fill();
+            // Engine Glow
+            ctx.shadowBlur = 15; ctx.shadowColor = '#00f2ff';
+            ctx.fillStyle = '#00f2ff'; ctx.beginPath(); ctx.arc(-12, 0, 5, 0, Math.PI*2); ctx.fill();
+            ctx.restore();
+
+            // Bullets
+            bullets.forEach((b, i) => {
+                b.x += b.vx; b.y += b.vy;
+                ctx.fillStyle = '#ff0'; ctx.fillRect(b.x, b.y, 4, 4);
+                if(b.x
